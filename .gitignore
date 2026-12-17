@@ -1,0 +1,25 @@
+# Environment / secrets
+.env
+
+# Build outputs
+orchestrator/target/
+dashboard/node_modules/
+dashboard/dist/
+dashboard/.angular/
+
+# Workspaces e logs de runtime
+storage/workspaces/*
+storage/logs/*
+!storage/workspaces/.gitkeep
+!storage/logs/.gitkeep
+
+# WireGuard keys / configs reais
+networking/wireguard/*.conf
+networking/wireguard/*.key
+networking/wireguard/privatekey*
+networking/wireguard/publickey*
+
+# IDE
+.idea/
+.vscode/
+*.iml

@@ -1,0 +1,30 @@
+# ==================== WIREGUARD CONFIGURATION TEMPLATE ====================
+# Copie para wg0.conf e preencha os valores
+# NUNCA commite chaves privadas!
+
+[Interface]
+# Chave privada do CLIENTE (este gateway)
+PrivateKey = <CLIENT_PRIVATE_KEY>
+
+# Endereço IP dentro da VPN
+Address = 10.13.13.2/24
+
+# DNS para resolução via VPN
+DNS = 1.1.1.1, 8.8.8.8
+
+# Scripts de pós-inicialização
+PostUp = /etc/wireguard/post-up.sh
+PostDown = /etc/wireguard/post-down.sh
+
+[Peer]
+# Chave pública do SERVIDOR VPN
+PublicKey = <SERVER_PUBLIC_KEY>
+
+# Endpoint do servidor VPN (IP:porta)
+Endpoint = <SERVER_ENDPOINT_IP>:51820
+
+# Permitir todo tráfego IPv4/IPv6 pela VPN
+AllowedIPs = 0.0.0.0/0, ::/0
+
+# Keepalive para manter conexão ativa
+PersistentKeepalive = 25

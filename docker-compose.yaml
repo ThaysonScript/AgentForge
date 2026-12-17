@@ -1,0 +1,159 @@
+services:
+  # ==================== INFRAESTRUTURA ====================
+  postgres:
+    image: postgres:16-alpine
+    container_name: agentforge-postgres
+    networks:
+      - orchestrator_net
+    environment:
+      POSTGRES_DB: agentforge
+      POSTGRES_USER: agentforge
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-changeme}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U agentforge -d agentforge"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    container_name: agentforge-redis
+    networks:
+      - orchestrator_net
+    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD:-changeme}
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a ${REDIS_PASSWORD:-changeme} ping | grep PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  # ==================== BACKEND (SPRING BOOT) ====================
+  orchestrator-api:
+    build:
+      context: ./orchestrator
+      dockerfile: Dockerfile
+    image: agentforge/orchestrator:latest
+    container_name: agentforge-api
+    networks:
+      - orchestrator_net
+      - agents_net
+    environment:
+      - SPRING_PROFILES_ACTIVE=docker
+      - SPRING_DATASOURCE_URL=jdbc:postgresql://postgres:5432/agentforge
+      - SPRING_DATASOURCE_USERNAME=agentforge
+      - SPRING_DATASOURCE_PASSWORD=${POSTGRES_PASSWORD:-changeme}
+      - SPRING_DATA_REDIS_HOST=redis
+      - SPRING_DATA_REDIS_PORT=6379
+      - SPRING_DATA_REDIS_PASSWORD=${REDIS_PASSWORD:-changeme}
+      - JWT_SECRET=${JWT_SECRET:-agentforge-dev-secret-key-change-me-please-32bytes}
+      - ADMIN_USERNAME=${ADMIN_USERNAME:-admin}
+      - ADMIN_PASSWORD=${ADMIN_PASSWORD:-admin123}
+      - ADMIN_EMAIL=${ADMIN_EMAIL:-admin@agentforge.local}
+      - AGENTS_NETWORK=agents_net
+      - EGRESS_GATEWAY_HOST=${EGRESS_GATEWAY_HOST:-egress-gateway}
+      - HOST_WORKSPACES_DIR=${HOST_WORKSPACES_DIR:-/home/thayson/repositorios/AgentForge/storage/workspaces}
+      - ORCHESTRATOR_CALLBACK_URL=http://agentforge-api:8080/api/callbacks/tasks
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./storage/workspaces:/workspace:rw
+      - ./storage/logs:/var/log/agentforge:rw
+    ports:
+      - "8080:8080"
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  # ==================== FRONTEND (ANGULAR) ====================
+  dashboard:
+    build:
+      context: ./dashboard
+      dockerfile: Dockerfile
+    image: agentforge/dashboard:latest
+    container_name: agentforge-dashboard
+    networks:
+      - orchestrator_net
+    ports:
+      - "4200:80"
+    restart: unless-stopped
+    depends_on:
+      - orchestrator-api
+
+  # ==================== CAMADA DE REDE / VPN (opcional) ====================
+  # Ative com: docker compose --profile vpn up -d
+  wireguard:
+    image: linuxserver/wireguard:latest
+    container_name: agentforge-wireguard
+    profiles: ["vpn"]
+    networks:
+      - egress_net
+    cap_add:
+      - NET_ADMIN
+      - SYS_MODULE
+    sysctls:
+      - net.ipv4.conf.all.src_valid_mark=1
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    volumes:
+      - ./networking/wireguard:/config:rw
+    environment:
+      - PUID=1000
+      - PGID=1000
+      - TZ=America/Sao_Paulo
+      - SERVERURL=${WG_SERVER_URL:-auto}
+      - SERVERPORT=51820
+      - PEERS=1
+      - PEERDNS=1.1.1.1,8.8.8.8
+      - INTERNAL_SUBNET=10.13.13.0/24
+    restart: unless-stopped
+
+  egress-gateway:
+    build:
+      context: ./networking/egress-gateway
+      dockerfile: Dockerfile
+    container_name: agentforge-egress
+    profiles: ["vpn"]
+    networks:
+      - agents_net
+      - egress_net
+    cap_add:
+      - NET_ADMIN
+      - SYS_MODULE
+    sysctls:
+      - net.ipv4.conf.all.forwarding=1
+      - net.ipv6.conf.all.forwarding=1
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    volumes:
+      - ./networking/wireguard:/etc/wireguard:ro
+      - ./networking/firewall:/etc/firewall:ro
+    environment:
+      - WG_INTERFACE=wg0
+      - ALLOWED_DESTINATIONS=${ALLOWED_DESTINATIONS:-api.deepseek.com,api.nvidia.com,github.com,api.github.com}
+      - BLOCKED_CIDRS=${BLOCKED_CIDRS:-10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,169.254.0.0/16,127.0.0.0/8,::1/128,fe80::/10,fc00::/7}
+    restart: unless-stopped
+
+networks:
+  orchestrator_net:
+    name: orchestrator_net
+    driver: bridge
+    internal: false
+  agents_net:
+    name: agents_net
+    driver: bridge
+    internal: true
+  egress_net:
+    name: egress_net
+    driver: bridge
+
+volumes:
+  postgres_data:
+  redis_data:

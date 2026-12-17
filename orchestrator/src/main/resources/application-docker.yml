@@ -1,0 +1,14 @@
+spring:
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://postgres:5432/agentforge}
+    username: ${SPRING_DATASOURCE_USERNAME:agentforge}
+    password: ${SPRING_DATASOURCE_PASSWORD:changeme}
+  data:
+    redis:
+      host: ${SPRING_DATA_REDIS_HOST:redis}
+      port: ${SPRING_DATA_REDIS_PORT:6379}
+      password: ${SPRING_DATA_REDIS_PASSWORD:changeme}
+
+logging:
+  level:
+    com.agentforge: INFO
